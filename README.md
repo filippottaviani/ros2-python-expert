@@ -77,6 +77,7 @@ ros2-python-expert/
 ├── references/
 │   ├── qos_cheat_sheet.md         # QoS compatibility matrix, presets, debugging
 │   ├── guidelines.md              # Detailed rules: architecture, QoS, concurrency, lifecycle, TF2, anti-patterns
+│   ├── debugging.md               # Symptom -> ros2 command -> fix playbook
 │   ├── packaging.md               # ament_python files, custom interfaces, build/test
 │   └── foxy.md                    # What breaks on EOL Foxy and the replacements
 ├── templates/
@@ -87,22 +88,35 @@ ros2-python-expert/
 │   ├── advanced_perception_recorder_node.py   # message_filters, TF2, diagnostics, rosbag2
 │   ├── rviz_marker_publisher_node.py
 │   ├── modular_launch.py
+│   ├── default_params.yaml
 │   └── launch_integration_test.py
 ├── scripts/
-│   └── check_templates.py         # Compile + instantiate every template (+ MCAP when available)
+│   ├── check_templates.py         # Compile + instantiate every template (+ MCAP when available)
+│   └── validate_evals.py          # Validate eval schemas, trigger cases, SKILL.md links & size
 ├── evals/
-│   ├── evals.json                 # 9 task prompts with known traps (skill-creator schema)
+│   ├── evals.json                 # 12 task prompts with assertions (skill-creator schema)
 │   └── trigger_cases.json         # Should / should-not trigger queries
-└── .github/workflows/check.yml    # CI: Humble, Jazzy, Foxy (partial)
+└── .github/workflows/check.yml    # CI: Humble, Jazzy (+ Kilted, Rolling non-blocking; Foxy manual)
 ```
 
 ## Verify
 
 ```bash
+python3 scripts/validate_evals.py
 source /opt/ros/humble/setup.bash
 python3 scripts/check_templates.py
 launch_test templates/launch_integration_test.py
 ```
+
+## Benchmark (with vs without skill)
+
+`evals/evals.json` defines 12 tasks with concrete pass/fail `assertions`, and `evals/trigger_cases.json` covers positive and negative triggers. Validate them with `python3 scripts/validate_evals.py`.
+
+To measure the skill on a target model, run the 12 prompts twice (once with `SKILL.md` loaded, once without), check the generated packages with `colcon build && colcon test` plus each task's `assertions`, and record the results below (do not guess numbers):
+
+| Model | Distro | Without skill | With skill | Trigger accuracy |
+| :--- | :--- | :--- | :--- | :--- |
+| _TBD_ | Humble / Jazzy | _TBD / 12_ | _TBD / 12_ | _TBD / 13_ |
 
 Prompt to confirm the skill is used:
 

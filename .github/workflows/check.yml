@@ -10,7 +10,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [humble, jazzy, foxy]
+        include:
+          - distro: humble
+            experimental: false
+          - distro: jazzy
+            experimental: false
+          - distro: kilted
+            experimental: true
+          - distro: rolling
+            experimental: true
+          - distro: foxy
+            experimental: true
+    if: matrix.distro != 'foxy' || github.event_name == 'workflow_dispatch'
+    continue-on-error: ${{ matrix.experimental }}
     runs-on: ubuntu-latest
     container: ros:${{ matrix.distro }}-ros-base
     defaults:
@@ -20,7 +32,7 @@ jobs:
       PACKAGES: >-
         example-interfaces std-srvs diagnostic-updater message-filters rosbag2-py
         rosbag2-storage-mcap tf2-ros visualization-msgs launch-testing launch-testing-ros
-        ament-flake8 ament-pep257 sensor-msgs-py
+        ament-flake8 ament-pep257 sensor-msgs-py python3-colcon-common-extensions
     steps:
       - uses: actions/checkout@v4
 
@@ -31,26 +43,18 @@ jobs:
           apt-get update || [ "${{ matrix.distro }}" = foxy ]
           missing=""
           for pkg in $PACKAGES; do
-            apt-get install -y --no-install-recommends "ros-${{ matrix.distro }}-$pkg" \
-              || missing="$missing $pkg"
+            if [[ "$pkg" == python3-* ]]; then
+              apt-get install -y --no-install-recommends "$pkg" || missing="$missing $pkg"
+            else
+              apt-get install -y --no-install-recommends "ros-${{ matrix.distro }}-$pkg" \
+                || missing="$missing $pkg"
+            fi
           done
           echo "missing packages:${missing:- none}"
           [ -z "$missing" ] || [ "${{ matrix.distro }}" = foxy ]
 
-      - name: Validate skill metadata
-        run: |
-          python3 - <<'PY'
-          import json
-          import pathlib
-          import re
-
-          for p in sorted(pathlib.Path('evals').glob('*.json')):
-              json.loads(p.read_text(encoding='utf-8'))
-          skill = pathlib.Path('SKILL.md').read_text(encoding='utf-8')
-          for ref in re.findall(r'(?:templates|references)/[\w./-]+', skill):
-              assert pathlib.Path(ref).exists(), f'Missing path referenced in SKILL.md: {ref}'
-          print('metadata: OK')
-          PY
+      - name: Validate skill metadata and evals
+        run: python3 scripts/validate_evals.py
 
       - name: Lint
         run: |
@@ -73,3 +77,55 @@ jobs:
           else
             launch_test templates/launch_integration_test.py
           fi
+
+      - name: End-to-end ament_python package test
+        if: always() && matrix.distro != 'foxy'
+        run: |
+          source /opt/ros/${{ matrix.distro }}/setup.bash
+          ws=$(mktemp -d)
+          mkdir -p "$ws/src"
+          cd "$ws/src"
+          ros2 pkg create --build-type ament_python --license Apache-2.0 \
+            --dependencies rclpy example_interfaces std_msgs std_srvs launch launch_ros lifecycle_msgs \
+            example_package
+          mkdir -p example_package/launch example_package/config
+          cp "$GITHUB_WORKSPACE/templates/reference_node.py" \
+            example_package/example_package/production_reference_node.py
+          cp "$GITHUB_WORKSPACE/templates/lifecycle_node.py" \
+            example_package/example_package/managed_controller_node.py
+          cp "$GITHUB_WORKSPACE/templates/modular_launch.py" \
+            example_package/launch/modular.launch.py
+          cp "$GITHUB_WORKSPACE/templates/default_params.yaml" \
+            example_package/config/default_params.yaml
+          python3 - <<'PY'
+          import pathlib
+
+          setup = pathlib.Path('example_package/setup.py')
+          text = setup.read_text(encoding='utf-8')
+          text = text.replace(
+              'from setuptools import find_packages, setup',
+              'from glob import glob\nimport os\n\nfrom setuptools import find_packages, setup',
+          )
+          text = text.replace(
+              "('share/' + package_name, ['package.xml']),",
+              "('share/' + package_name, ['package.xml']),\n"
+              "        (os.path.join('share', package_name, 'launch'), "
+              "glob('launch/*launch.[pxy][yma]*')),\n"
+              "        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),",
+          )
+          text = text.replace(
+              "'console_scripts': [",
+              "'console_scripts': [\n"
+              "            'production_reference_node = "
+              "example_package.production_reference_node:main',\n"
+              "            'managed_controller_node = "
+              "example_package.managed_controller_node:main',",
+          )
+          setup.write_text(text, encoding='utf-8')
+          PY
+          cd "$ws"
+          colcon build --symlink-install --packages-select example_package
+          source "$ws/install/setup.bash"
+          ros2 launch example_package modular.launch.py --show-args
+          colcon test --packages-select example_package --pytest-args -k "not copyright"
+          colcon test-result --verbose
