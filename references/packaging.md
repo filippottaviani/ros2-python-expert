@@ -3,8 +3,8 @@
 Never hand-write a package skeleton. Generate it, then extend it:
 
 ```bash
-ros2 pkg create --build-type ament_python --license Apache-2.0 \
-  --dependencies rclpy std_msgs std_srvs --node-name my_node my_pkg
+ros2 pkg create my_pkg --build-type ament_python --license Apache-2.0 \
+  --node-name my_node --dependencies rclpy std_msgs std_srvs
 ```
 
 This creates the files `ros2 run` silently depends on. Do not delete them:

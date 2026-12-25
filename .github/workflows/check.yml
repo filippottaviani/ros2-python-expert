@@ -89,9 +89,9 @@ jobs:
           ws=$(mktemp -d)
           mkdir -p "$ws/src"
           cd "$ws/src"
-          ros2 pkg create --build-type ament_python --license Apache-2.0 \
-            --dependencies rclpy example_interfaces std_msgs std_srvs launch launch_ros lifecycle_msgs \
-            example_package
+          ros2 pkg create example_package \
+            --build-type ament_python --license Apache-2.0 \
+            --dependencies rclpy example_interfaces std_msgs std_srvs launch launch_ros lifecycle_msgs
           mkdir -p example_package/launch example_package/config
           cp "$GITHUB_WORKSPACE/templates/reference_node.py" \
             example_package/example_package/production_reference_node.py
