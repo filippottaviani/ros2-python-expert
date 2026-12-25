@@ -1,0 +1,12 @@
+# Shared defaults MUST come first: in ROS 2 parameter YAML the later entry wins,
+# not the more specific one.
+/**:
+  ros__parameters:
+    control_frequency: 50.0
+    max_velocity: 2.5
+    sensor_timeout_sec: 0.5
+    publish_rate_hz: 20.0
+
+/robot_0/managed_controller_node:
+  ros__parameters:
+    publish_rate_hz: 40.0

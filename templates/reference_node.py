@@ -1,4 +1,5 @@
 import sys
+import threading
 
 from example_interfaces.action import Fibonacci
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
@@ -34,6 +35,7 @@ class ProductionReferenceNode(Node):
         self._is_enabled: bool = False
         # (value, receive time in ns) is replaced as one tuple, so readers never see a torn pair.
         self._latest_sensor: tuple[float, int] = (0.0, 0)
+        self._cmd_lock = threading.Lock()
         self._cmd_msg = Float64()
 
         self.add_on_set_parameters_callback(self._on_parameters_set)
@@ -104,8 +106,9 @@ class ProductionReferenceNode(Node):
         self._latest_sensor = (msg.data, self.get_clock().now().nanoseconds)
 
     def _publish_command(self, value: float) -> None:
-        self._cmd_msg.data = value
-        self._cmd_pub.publish(self._cmd_msg)
+        with self._cmd_lock:
+            self._cmd_msg.data = value
+            self._cmd_pub.publish(self._cmd_msg)
 
     def _control_loop_callback(self) -> None:
         """Clamp the latest sample; command zero when the sensor goes silent."""
@@ -151,7 +154,7 @@ class ProductionReferenceNode(Node):
 
     def _on_goal_request(self, goal_request: Fibonacci.Goal) -> GoalResponse:
         """Validate incoming action goal parameters."""
-        return GoalResponse.REJECT if goal_request.order < 0 else GoalResponse.ACCEPT
+        return GoalResponse.REJECT if goal_request.order <= 0 else GoalResponse.ACCEPT
 
     def _on_cancel_request(self, goal_handle: ServerGoalHandle) -> CancelResponse:
         """Accept cancellation requests during action execution."""

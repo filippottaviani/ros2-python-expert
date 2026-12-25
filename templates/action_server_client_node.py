@@ -1,4 +1,5 @@
 import sys
+import threading
 
 from action_msgs.msg import GoalStatus
 from example_interfaces.action import Fibonacci
@@ -23,6 +24,7 @@ class PreemptableActionNode(Node):
         self._cancel_threshold: int = self.declare_parameter('client_cancel_threshold', 50).value
 
         self._reentrant_group = ReentrantCallbackGroup()
+        self._client_state_lock = threading.Lock()
         self._active_goal_handle: ClientGoalHandle | None = None
         self._send_goal_future: Future | None = None
         self._get_result_future: Future | None = None
@@ -98,7 +100,8 @@ class PreemptableActionNode(Node):
 
         goal_msg = Fibonacci.Goal()
         goal_msg.order = order
-        self._cancellation_in_progress = False
+        with self._client_state_lock:
+            self._cancellation_in_progress = False
 
         self._send_goal_future = self._action_client.send_goal_async(
             goal_msg,
@@ -114,7 +117,8 @@ class PreemptableActionNode(Node):
             self.get_logger().warn('Goal was rejected by the remote ActionServer.')
             return
 
-        self._active_goal_handle = goal_handle
+        with self._client_state_lock:
+            self._active_goal_handle = goal_handle
         self.get_logger().info('Goal accepted by server; awaiting asynchronous result.')
         self._get_result_future = goal_handle.get_result_async()
         self._get_result_future.add_done_callback(self._on_result_received)
@@ -125,16 +129,21 @@ class PreemptableActionNode(Node):
         latest_val = current_seq[-1] if current_seq else 0
         self.get_logger().info(f'Feedback sequence latest value: {latest_val}')
 
-        if (
-            latest_val > self._cancel_threshold
-            and self._active_goal_handle is not None
-            and not self._cancellation_in_progress
-        ):
-            self._cancellation_in_progress = True
+        goal_handle_to_cancel: ClientGoalHandle | None = None
+        with self._client_state_lock:
+            if (
+                latest_val > self._cancel_threshold
+                and self._active_goal_handle is not None
+                and not self._cancellation_in_progress
+            ):
+                self._cancellation_in_progress = True
+                goal_handle_to_cancel = self._active_goal_handle
+
+        if goal_handle_to_cancel is not None:
             self.get_logger().warn(
                 f'Value {latest_val} exceeded threshold {self._cancel_threshold}; canceling goal.'
             )
-            self._cancel_goal_future = self._active_goal_handle.cancel_goal_async()
+            self._cancel_goal_future = goal_handle_to_cancel.cancel_goal_async()
             self._cancel_goal_future.add_done_callback(self._on_cancel_done)
 
     def _on_cancel_done(self, future: Future) -> None:
@@ -148,7 +157,9 @@ class PreemptableActionNode(Node):
     def _on_result_received(self, future: Future) -> None:
         """Process terminal state and final payload of the action."""
         wrapped_result = future.result()
-        self._active_goal_handle = None
+        with self._client_state_lock:
+            self._active_goal_handle = None
+            self._cancellation_in_progress = False
         if wrapped_result is None:
             self.get_logger().error('Received empty result wrapper from action server.')
             return

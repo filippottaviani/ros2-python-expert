@@ -66,17 +66,45 @@ def check_node(name: str) -> None:
     node = node_class(load(name))()
     try:
         if name == 'lifecycle_node':
-            for step, expected in [
+            sequence = [
                 ('trigger_configure', 'inactive'),
                 ('trigger_activate', 'active'),
                 ('trigger_deactivate', 'inactive'),
                 ('trigger_cleanup', 'unconfigured'),
-            ]:
+                ('trigger_configure', 'inactive'),
+                ('trigger_cleanup', 'unconfigured'),
+            ]
+            for step, expected in sequence:
                 getattr(node, step)()
                 state = node._state_machine.current_state[1]
                 assert state == expected, f'{step}: {state} != {expected}'
+            assert node._pub is None and node._timer is None, 'cleanup leaked handles'
     finally:
         node.destroy_node()
+
+
+def check_mcap_readable(bag_path: pathlib.Path) -> None:
+    """Verify the closed MCAP bag can be opened and its topics read back."""
+    import rosbag2_py
+
+    reader = rosbag2_py.SequentialReader()
+    storage_options = rosbag2_py.StorageOptions(uri=str(bag_path.parent), storage_id='mcap')
+    converter_options = rosbag2_py.ConverterOptions(
+        input_serialization_format='cdr',
+        output_serialization_format='cdr',
+    )
+    reader.open(storage_options, converter_options)
+    topics = {t.name for t in reader.get_all_topics_and_types()}
+    expected = {'sensors/temperature', 'sensors/pressure'}
+    assert expected.issubset(topics), f'missing topics: {expected - topics}'
+
+
+def check_modular_launch() -> None:
+    """Verify modular_launch builds and keeps lifecycle/namespace guardrails."""
+    source = (TEMPLATES / 'modular_launch.py').read_text(encoding='utf-8')
+    assert "start_state='configuring'" in source, 'missing start_state guard'
+    assert "namespace=''" in source, 'LifecycleNode must pass empty namespace inside group'
+    assert load('modular_launch').generate_launch_description().entities
 
 
 def main() -> int:
@@ -118,14 +146,19 @@ def main() -> int:
     elif perception not in {*skip, *failures}:
         bags = list(pathlib.Path(bag_dir).glob('perception_*/*.mcap'))
         if bags:
-            print(f'mcap: OK ({bags[0].name})')
+            try:
+                check_mcap_readable(bags[0])
+                print(f'mcap: OK ({bags[0].name})')
+            except Exception as exc:
+                failures.append('mcap')
+                print(f'mcap: FAIL {type(exc).__name__}: {exc}')
         else:
             failures.append('mcap')
             print(f'mcap: FAIL no .mcap written under {bag_dir}')
 
     if 'modular_launch' not in skip:
         try:
-            assert load('modular_launch').generate_launch_description().entities
+            check_modular_launch()
             print('launch modular_launch: OK')
         except Exception as exc:
             failures.append('modular_launch')

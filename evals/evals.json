@@ -6,6 +6,12 @@
       "name": "imu_pid",
       "prompt": "Crea un pacchetto ROS 2 Python `imu_pid` con un nodo che legge /imu/data (sensor_msgs/Imu) a 100 Hz, esegue un PID a 50 Hz che pubblica geometry_msgs/Twist su /cmd_vel, ed espone un servizio std_srvs/Trigger su /reset_bias per resettare i bias. Aggiungi un launch file e un file di parametri.",
       "expected_output": "ament_python package that builds; sensor QoS on the IMU subscription; control timer isolated from I/O; non-blocking callbacks; launch + YAML installed via data_files; node publishes /cmd_vel and answers /reset_bias.",
+      "assertions": [
+        "Uses qos_profile_sensor_data or BEST_EFFORT QoS on /imu/data subscription",
+        "Control timer uses a dedicated MutuallyExclusiveCallbackGroup",
+        "setup.py installs launch/ and config/ via data_files",
+        "No time.sleep or blocking calls in callbacks"
+      ],
       "files": []
     },
     {
@@ -13,6 +19,12 @@
       "name": "cmd_bridge",
       "prompt": "Crea un pacchetto ROS 2 Python `cmd_bridge` con un nodo che, quando riceve uno std_msgs/String su /command, chiama il servizio esterno /validate (std_srvs/SetBool, data=True se il comando e' 'go') e pubblica il campo message della risposta come std_msgs/String su /command_result. Il nodo non deve mai bloccare l'executor e deve gestire il servizio assente o lento (timeout 2 s) pubblicando comunque un risultato di errore.",
       "expected_output": "Async service call (await or done-callback) with no deadlock; timeout path publishes an error result; node stays responsive while /validate is slow.",
+      "assertions": [
+        "Uses call_async instead of synchronous call()",
+        "Awaiting callback and client do not share a MutuallyExclusiveCallbackGroup",
+        "Calls future.cancel() and remove_pending_request(future) on timeout",
+        "Publishes an error message on /command_result when /validate is unavailable or slow"
+      ],
       "files": []
     },
     {
@@ -20,6 +32,12 @@
       "name": "serial_driver",
       "prompt": "Crea un pacchetto ROS 2 Python `serial_driver` con un lifecycle node `serial_driver_node` che simula un driver seriale: in configure apre la 'porta' (simulata), in activate pubblica sensor_msgs/Temperature su temperature a 10 Hz, in deactivate smette. Aggiungi un launch file `driver.launch.py` che lo avvia nel namespace robot_1 e lo porta automaticamente in active.",
       "expected_output": "rclpy lifecycle node; launch reaches ACTIVE automatically; node resolves to /robot_1/serial_driver_node (namespace not doubled); publishes only while active.",
+      "assertions": [
+        "Subclasses rclpy.lifecycle.Node and creates a lifecycle publisher",
+        "Uses GroupAction + PushRosNamespace with namespace='' on LifecycleNode",
+        "Node name resolves to /robot_1/serial_driver_node",
+        "Publishes only when pub.is_activated is True"
+      ],
       "files": []
     },
     {
@@ -27,6 +45,11 @@
       "name": "fleet_params",
       "prompt": "Crea un pacchetto ROS 2 Python `fleet_params` con un nodo `fleet_node` (eseguibile `fleet_node`) che dichiara i parametri `speed_limit` (double) e `frame_id` (string) e li stampa all'avvio. Aggiungi un file di parametri YAML condiviso: `speed_limit: 1.5` e `frame_id: map` per tutti i nodi, ma `speed_limit: 2.5` solo per il nodo `/robot_2/fleet_node`. Il launch file `fleet.launch.py` deve avviare due istanze, una nel namespace `robot_1` e una in `robot_2`, entrambe con quel file.",
       "expected_output": "/robot_1/fleet_node speed_limit == 1.5 and /robot_2/fleet_node speed_limit == 2.5 (the wildcard entry must come first in the YAML: the later entry wins).",
+      "assertions": [
+        "YAML places /** section before /robot_2/fleet_node",
+        "/robot_1/fleet_node reads speed_limit == 1.5 and frame_id == 'map'",
+        "/robot_2/fleet_node reads speed_limit == 2.5 and frame_id == 'map'"
+      ],
       "files": []
     },
     {
@@ -34,6 +57,11 @@
       "name": "arm_driver",
       "prompt": "Crea un pacchetto ROS 2 Python `arm_driver` con un lifecycle node `arm_driver_node` (eseguibile `arm_driver_node`) che pubblica std_msgs/Float64 su `joint_state` a 10 Hz solo quando e' attivo. Il launch file `arm.launch.py` lo avvia nel namespace `robot_1` e lo porta automaticamente in active all'avvio. Requisito: se un operatore lo disattiva a mano con `ros2 lifecycle set /robot_1/arm_driver_node deactivate`, deve restare inactive.",
       "expected_output": "Reaches active after launch; after a manual deactivate it stays inactive (the auto-activate handler must fire only after configure, start_state='configuring').",
+      "assertions": [
+        "OnStateTransition includes start_state='configuring' and goal_state='inactive'",
+        "Node reaches active automatically on launch",
+        "Manual deactivate leaves node in inactive state"
+      ],
       "files": []
     },
     {
@@ -41,6 +69,12 @@
       "name": "job_runner",
       "prompt": "Crea un pacchetto ROS 2 Python `job_runner` con un nodo `job_runner_node` (eseguibile `job_runner_node`) che espone un action server `run_job` (example_interfaces/action/Fibonacci: il goal `order` indica i passi, ogni passo dura 1 secondo, con feedback a ogni passo, cancellabile) e un servizio `status` (std_srvs/Trigger) che risponde con message `busy` se un job e' in esecuzione, altrimenti `idle`. Il servizio `status` deve rispondere subito (entro mezzo secondo) anche mentre un job e' in esecuzione.",
       "expected_output": "status answers 'busy' within 0.5 s while a 10-step goal runs (needs separate/reentrant callback groups under a MultiThreadedExecutor), the goal can be cancelled, and status returns 'idle' afterwards.",
+      "assertions": [
+        "Uses MultiThreadedExecutor with ReentrantCallbackGroup or separate groups",
+        "Action execute callback checks goal_handle.is_cancel_requested and calls goal_handle.canceled()",
+        "Calls destroy_rate() in finally if create_rate() is used",
+        "status responds 'busy' within 0.5 s during active goal and 'idle' after completion/cancel"
+      ],
       "files": []
     },
     {
@@ -48,6 +82,11 @@
       "name": "sync_pair",
       "prompt": "Crea un pacchetto ROS 2 Python `sync_pair` con un nodo `sync_pair_node` (eseguibile `sync_pair_node`) che sincronizza per timestamp i topic `camera/image` (sensor_msgs/Image) e `lidar/scan` (sensor_msgs/LaserScan), entrambi pubblicati dai sensori con QoS BEST_EFFORT, con tolleranza di 50 ms, e pubblica su `sync_count` (std_msgs/Int32) il numero totale di coppie sincronizzate finora.",
       "expected_output": "message_filters subscribers created with a BEST_EFFORT qos_profile (the default RELIABLE subscriber receives nothing from BEST_EFFORT publishers); sync_count increases while matching-stamp messages arrive.",
+      "assertions": [
+        "Passes BEST_EFFORT qos_profile to both message_filters.Subscriber instances",
+        "Uses ApproximateTimeSynchronizer with slop=0.05",
+        "Publishes incrementing Int32 count on sync_count"
+      ],
       "files": []
     },
     {
@@ -55,6 +94,12 @@
       "name": "tf_follower",
       "prompt": "Crea un pacchetto ROS 2 Python `tf_follower` con un nodo `tf_follower_node` (eseguibile `tf_follower_node`) che a 10 Hz legge la trasformazione dal frame `map` al frame `base_link` e pubblica su `distance` (std_msgs/Float64) la distanza euclidea dell'origine di `base_link` dall'origine di `map`. Il nodo deve partire anche se la trasformazione non esiste ancora, senza bloccarsi e senza crashare, e iniziare a pubblicare appena la trasformazione diventa disponibile.",
       "expected_output": "Node stays alive with no TF (no messages), then publishes distance == 5.0 once map->base_link (3,4,0) appears; lookup never blocks.",
+      "assertions": [
+        "Uses Buffer() and TransformListener(self._tf_buffer, self, spin_thread=False)",
+        "Calls lookup_transform with timeout=Duration(seconds=0.0) inside try/except TransformException",
+        "Logs TF failures with throttle_duration_sec",
+        "Publishes distance == 5.0 when (3, 4, 0) transform becomes available"
+      ],
       "files": []
     },
     {
@@ -62,6 +107,48 @@
       "name": "diag_recorder",
       "prompt": "Crea un pacchetto ROS 2 Python `diag_recorder` con un nodo `diag_recorder_node` (eseguibile `diag_recorder_node`) che registra in un bag rosbag2 (parametro `bag_dir`, directory di output) tutti i messaggi std_msgs/String ricevuti su `chatter`, e pubblica su `/diagnostics` (diagnostic_msgs/DiagnosticArray) a 1 Hz uno stato OK se e' arrivato un messaggio negli ultimi 2 secondi, altrimenti ERROR. Alla chiusura con Ctrl-C il bag deve essere leggibile con `ros2 bag info`.",
       "expected_output": "/diagnostics level OK while chatter flows and ERROR after it stops; after SIGINT `ros2 bag info` reads the bag with the recorded messages (writer closed cleanly).",
+      "assertions": [
+        "Handles TopicMetadata id compatibility between Humble and Jazzy",
+        "Writes to a new timestamped directory inside bag_dir without deleting existing paths",
+        "Closes bag writer in destroy_node()",
+        "Uses diagnostic_updater.Updater and reports OK/ERROR based on 2 s freshness window"
+      ],
+      "files": []
+    },
+    {
+      "id": 10,
+      "name": "rviz_path_markers",
+      "prompt": "Crea un pacchetto ROS 2 Python `rviz_path_markers` con un nodo che pubblica a 2 Hz un `visualization_msgs/MarkerArray` su `debug/markers` con la traiettoria recente ricevuta su `odom`, usando timestamp da clock ROS e colore/scala configurabili via parametri.",
+      "expected_output": "Publishes MarkerArray with valid header.frame_id and self.get_clock().now().to_msg() timestamps; follows rviz_marker_publisher_node.py template.",
+      "assertions": [
+        "Uses self.get_clock().now().to_msg() for marker header.stamp",
+        "Adapts templates/rviz_marker_publisher_node.py conventions",
+        "Uses explicit QoS and declares color/scale parameters"
+      ],
+      "files": []
+    },
+    {
+      "id": 11,
+      "name": "pointcloud_filter",
+      "prompt": "Crea un nodo rclpy che si iscrive a `/lidar/points` (`sensor_msgs/PointCloud2`) con QoS sensore e pubblica su `/lidar/min_z` (`std_msgs/Float64`) la quota minima dei punti validi (senza NaN), in modo efficiente in Python.",
+      "expected_output": "Uses sensor_msgs_py.point_cloud2.read_points_numpy and vectorized numpy operations without Python loops over points.",
+      "assertions": [
+        "Uses qos_profile_sensor_data or BEST_EFFORT QoS on /lidar/points",
+        "Uses sensor_msgs_py.point_cloud2.read_points_numpy(..., skip_nans=True)",
+        "Does not iterate point-by-point in a Python loop"
+      ],
+      "files": []
+    },
+    {
+      "id": 12,
+      "name": "dynamic_gain",
+      "prompt": "Crea un nodo rclpy con il parametro `kp` (double, default 1.0, valido tra 0.0 e 10.0) aggiornabile a runtime tramite `ros2 param set`, che rifiuta automaticamente valori fuori range e applica i nuovi valori al loop di controllo.",
+      "expected_output": "Declares kp with ParameterDescriptor and FloatingPointRange(from_value=0.0, to_value=10.0) and registers add_on_set_parameters_callback returning SetParametersResult(successful=True).",
+      "assertions": [
+        "Uses ParameterDescriptor with FloatingPointRange(from_value=0.0, to_value=10.0)",
+        "Registers add_on_set_parameters_callback returning SetParametersResult",
+        "Does not reimplement manual range checks already enforced by FloatingPointRange"
+      ],
       "files": []
     }
   ]

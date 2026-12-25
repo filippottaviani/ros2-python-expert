@@ -1,5 +1,6 @@
 import sys
 
+from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
 import rclpy
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.lifecycle import LifecyclePublisher, State, TransitionCallbackReturn
@@ -14,7 +15,14 @@ class ManagedControllerNode(LifecycleNode):
 
     def __init__(self, node_name: str = 'managed_controller_node') -> None:
         super().__init__(node_name)
-        self.declare_parameter('publish_rate_hz', 100.0)
+        self.declare_parameter(
+            'publish_rate_hz',
+            100.0,
+            ParameterDescriptor(
+                description='Control loop publishing frequency [Hz].',
+                floating_point_range=[FloatingPointRange(from_value=0.1, to_value=1000.0)],
+            ),
+        )
         self._pub: LifecyclePublisher | None = None
         self._timer: Timer | None = None
         self._msg = Float64()

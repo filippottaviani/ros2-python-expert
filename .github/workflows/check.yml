@@ -20,7 +20,7 @@ jobs:
       PACKAGES: >-
         example-interfaces std-srvs diagnostic-updater message-filters rosbag2-py
         rosbag2-storage-mcap tf2-ros visualization-msgs launch-testing launch-testing-ros
-        ament-flake8 sensor-msgs-py
+        ament-flake8 ament-pep257 sensor-msgs-py
     steps:
       - uses: actions/checkout@v4
 
@@ -37,10 +37,26 @@ jobs:
           echo "missing packages:${missing:- none}"
           [ -z "$missing" ] || [ "${{ matrix.distro }}" = foxy ]
 
+      - name: Validate skill metadata
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+
+          for p in sorted(pathlib.Path('evals').glob('*.json')):
+              json.loads(p.read_text(encoding='utf-8'))
+          skill = pathlib.Path('SKILL.md').read_text(encoding='utf-8')
+          for ref in re.findall(r'(?:templates|references)/[\w./-]+', skill):
+              assert pathlib.Path(ref).exists(), f'Missing path referenced in SKILL.md: {ref}'
+          print('metadata: OK')
+          PY
+
       - name: Lint
         run: |
           source /opt/ros/${{ matrix.distro }}/setup.bash
           ament_flake8 templates/*.py scripts/*.py
+          ament_pep257 templates/*.py scripts/*.py
 
       - name: Smoke-check templates
         if: always()

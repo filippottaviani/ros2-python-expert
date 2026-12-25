@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 import time
 
 from diagnostic_msgs.msg import DiagnosticStatus
@@ -7,7 +8,6 @@ from diagnostic_updater import DiagnosticStatusWrapper, Updater
 from geometry_msgs.msg import TransformStamped
 import message_filters
 import rclpy
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
@@ -32,12 +32,10 @@ class AdvancedPerceptionRecorderNode(Node):
         self._bag_dir: str = self.declare_parameter('bag_output_dir', '/tmp').value
         self._record_bag: bool = self.declare_parameter('enable_bag_recording', True).value
 
+        self._stats_lock = threading.Lock()
         self._latest_temp: float = 25.0
         self._synced_packets_count: int = 0
         self._tf_lookup_failures: int = 0
-
-        self._reentrant_group = ReentrantCallbackGroup()
-        self._diag_group = MutuallyExclusiveCallbackGroup()
 
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(
@@ -59,6 +57,8 @@ class AdvancedPerceptionRecorderNode(Node):
             depth=5,
         )
 
+        # Humble's message_filters.Subscriber may not accept callback_group/event_callbacks,
+        # so pass only qos_profile to stay compatible across Humble and Jazzy.
         self._temp_sub = message_filters.Subscriber(
             self, Temperature, 'sensors/temperature', qos_profile=sensor_qos
         )
@@ -108,8 +108,9 @@ class AdvancedPerceptionRecorderNode(Node):
         self, temp_msg: Temperature, pressure_msg: FluidPressure
     ) -> None:
         """Process time-aligned messages, resolve non-blocking TF2, and record to MCAP."""
-        self._latest_temp = temp_msg.temperature
-        self._synced_packets_count += 1
+        with self._stats_lock:
+            self._latest_temp = temp_msg.temperature
+            self._synced_packets_count += 1
 
         try:
             transform: TransformStamped = self._tf_buffer.lookup_transform(
@@ -120,7 +121,8 @@ class AdvancedPerceptionRecorderNode(Node):
             )
             _ = transform.transform.translation.z
         except TransformException as exc:
-            self._tf_lookup_failures += 1
+            with self._stats_lock:
+                self._tf_lookup_failures += 1
             self.get_logger().warn(
                 f'TF2 lookup exception: {exc}',
                 throttle_duration_sec=2.0,
@@ -128,23 +130,29 @@ class AdvancedPerceptionRecorderNode(Node):
 
         if self._bag_writer is not None:
             now_ns = self.get_clock().now().nanoseconds
-            self._bag_writer.write(
-                'sensors/temperature', serialize_message(temp_msg), now_ns
-            )
-            self._bag_writer.write(
-                'sensors/pressure', serialize_message(pressure_msg), now_ns
-            )
+            with self._stats_lock:
+                self._bag_writer.write(
+                    'sensors/temperature', serialize_message(temp_msg), now_ns
+                )
+                self._bag_writer.write(
+                    'sensors/pressure', serialize_message(pressure_msg), now_ns
+                )
 
     def _check_system_diagnostics(
         self, stat: DiagnosticStatusWrapper
     ) -> DiagnosticStatusWrapper:
         """Populate diagnostic status wrapper for /diagnostics aggregation."""
-        if self._latest_temp > self._max_temp_c:
+        with self._stats_lock:
+            latest_temp = self._latest_temp
+            synced_packets_count = self._synced_packets_count
+            tf_lookup_failures = self._tf_lookup_failures
+
+        if latest_temp > self._max_temp_c:
             stat.summary(
                 DiagnosticStatus.ERROR,
-                f'Overheating detected: {self._latest_temp:.1f} C exceeds limit!',
+                f'Overheating detected: {latest_temp:.1f} C exceeds limit!',
             )
-        elif self._tf_lookup_failures > 10:
+        elif tf_lookup_failures > 10:
             stat.summary(
                 DiagnosticStatus.WARN,
                 'Degraded spatial tracking: recurring TF2 lookup misses.',
@@ -152,9 +160,9 @@ class AdvancedPerceptionRecorderNode(Node):
         else:
             stat.summary(DiagnosticStatus.OK, 'Perception and recording nominal.')
 
-        stat.add('Latest Temperature (C)', f'{self._latest_temp:.2f}')
-        stat.add('Synchronized Packets', str(self._synced_packets_count))
-        stat.add('TF2 Lookup Failures', str(self._tf_lookup_failures))
+        stat.add('Latest Temperature (C)', f'{latest_temp:.2f}')
+        stat.add('Synchronized Packets', str(synced_packets_count))
+        stat.add('TF2 Lookup Failures', str(tf_lookup_failures))
         return stat
 
     def destroy_node(self) -> None:
