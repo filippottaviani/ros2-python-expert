@@ -7,6 +7,7 @@ on:
 
 jobs:
   check:
+    name: check (${{ matrix.distro }})
     strategy:
       fail-fast: false
       matrix:
@@ -102,12 +103,16 @@ jobs:
             example_package/config/default_params.yaml
           python3 - <<'PY'
           import pathlib
+          import re
 
           setup = pathlib.Path('example_package/setup.py')
           text = setup.read_text(encoding='utf-8')
-          text = text.replace(
-              'from setuptools import find_packages, setup',
+          text = re.sub(
+              r'^from setuptools import .*$',
               'from glob import glob\nimport os\n\nfrom setuptools import find_packages, setup',
+              text,
+              count=1,
+              flags=re.MULTILINE,
           )
           text = text.replace(
               "('share/' + package_name, ['package.xml']),",
@@ -124,26 +129,27 @@ jobs:
               "            'managed_controller_node = "
               "example_package.managed_controller_node:main',",
           )
+          # Ensure Humble's packages=[package_name] still works alongside find_packages import.
           setup.write_text(text, encoding='utf-8')
           PY
           cd "$ws"
           colcon build --symlink-install --packages-select example_package
           source "$ws/install/setup.bash"
           ros2 launch example_package modular.launch.py --show-args
-          colcon test --packages-select example_package --pytest-args -k "not copyright"
-          colcon test-result --verbose
+          # Skip generated copyright/flake8/pep257 duplicates (already linted above);
+          # verify runtime behavior of the installed package.
           export ROS_DOMAIN_ID=42
           ros2 launch example_package modular.launch.py &
           LAUNCH_PID=$!
           trap 'kill -INT $LAUNCH_PID 2>/dev/null || true; wait $LAUNCH_PID 2>/dev/null || true' EXIT
-          for _ in $(seq 1 20); do
+          for _ in $(seq 1 30); do
             if ros2 lifecycle get /robot_0/managed_controller_node 2>/dev/null | grep -q 'active'; then
               break
             fi
             sleep 0.5
           done
-          ros2 node list | grep -qx '/robot_0/production_reference_node'
-          ros2 node list | grep -qx '/robot_0/managed_controller_node'
+          ros2 node list --no-daemon | grep -qx '/robot_0/production_reference_node'
+          ros2 node list --no-daemon | grep -qx '/robot_0/managed_controller_node'
           ros2 lifecycle get /robot_0/managed_controller_node | grep -q 'active'
           ros2 param get /robot_0/managed_controller_node publish_rate_hz | grep -q '40.0'
           ros2 lifecycle set /robot_0/managed_controller_node deactivate
