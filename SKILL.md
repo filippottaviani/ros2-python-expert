@@ -28,7 +28,7 @@ Single-quoted strings, triple-double-quoted docstrings, imports sorted by module
 `references/guidelines.md`: node architecture, QoS, concurrency, lifecycle, launch, TF2, testing, anti-patterns. Also `references/debugging.md` (symptom -> command -> fix), `references/packaging.md`, `references/qos_cheat_sheet.md`, `references/foxy.md`.
 
 ## Templates (adapt, do not rewrite)
-`templates/reference_node.py` (topic+service+action+params), `service_server_client_node.py`, `action_server_client_node.py`, `lifecycle_node.py`, `advanced_perception_recorder_node.py` (message_filters, TF2, diagnostics, rosbag2), `rviz_marker_publisher_node.py`, `modular_launch.py`, `default_params.yaml`, `launch_integration_test.py`.
+`templates/reference_node.py` (topic+service+action+params), `service_server_client_node.py`, `async_service_client_node.py` (`await call_async`), `action_server_client_node.py`, `lifecycle_node.py`, `pointcloud_worker_node.py` (`read_points_numpy` + worker thread), `advanced_perception_recorder_node.py` (message_filters, TF2, diagnostics, rosbag2), `rviz_marker_publisher_node.py`, `modular_launch.py`, `default_params.yaml`, `launch_integration_test.py`.
 
 ## Verify
 `source /opt/ros/<distro>/setup.bash && python3 scripts/check_templates.py`; `launch_test templates/launch_integration_test.py`; `colcon test`.

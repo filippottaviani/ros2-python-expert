@@ -83,8 +83,10 @@ ros2-python-expert/
 ├── templates/
 │   ├── reference_node.py          # Topics + service + action + parameters
 │   ├── service_server_client_node.py
+│   ├── async_service_client_node.py   # await client.call_async() without deadlocks
 │   ├── action_server_client_node.py
 │   ├── lifecycle_node.py
+│   ├── pointcloud_worker_node.py      # read_points_numpy + bounded worker thread
 │   ├── advanced_perception_recorder_node.py   # message_filters, TF2, diagnostics, rosbag2
 │   ├── rviz_marker_publisher_node.py
 │   ├── modular_launch.py

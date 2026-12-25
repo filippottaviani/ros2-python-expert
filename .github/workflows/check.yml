@@ -21,7 +21,6 @@ jobs:
             experimental: true
           - distro: foxy
             experimental: true
-    if: matrix.distro != 'foxy' || github.event_name == 'workflow_dispatch'
     continue-on-error: ${{ matrix.experimental }}
     runs-on: ubuntu-latest
     container: ros:${{ matrix.distro }}-ros-base
@@ -39,6 +38,7 @@ jobs:
       # Foxy is EOL: its image ships an expired apt key and some packages may be gone, so a
       # missing package is reported and handled by the skip-list instead of failing the job.
       - name: Install dependencies
+        if: matrix.distro != 'foxy' || github.event_name == 'workflow_dispatch'
         run: |
           apt-get update || [ "${{ matrix.distro }}" = foxy ]
           missing=""
@@ -54,22 +54,24 @@ jobs:
           [ -z "$missing" ] || [ "${{ matrix.distro }}" = foxy ]
 
       - name: Validate skill metadata and evals
+        if: matrix.distro != 'foxy' || github.event_name == 'workflow_dispatch'
         run: python3 scripts/validate_evals.py
 
       - name: Lint
+        if: matrix.distro != 'foxy' || github.event_name == 'workflow_dispatch'
         run: |
           source /opt/ros/${{ matrix.distro }}/setup.bash
           ament_flake8 templates/*.py scripts/*.py
           ament_pep257 templates/*.py scripts/*.py
 
       - name: Smoke-check templates
-        if: always()
+        if: always() && (matrix.distro != 'foxy' || github.event_name == 'workflow_dispatch')
         run: |
           source /opt/ros/${{ matrix.distro }}/setup.bash
           python3 scripts/check_templates.py
 
       - name: Integration test
-        if: always()
+        if: always() && (matrix.distro != 'foxy' || github.event_name == 'workflow_dispatch')
         run: |
           source /opt/ros/${{ matrix.distro }}/setup.bash
           if python3 scripts/check_templates.py --is-skipped reference_node; then
@@ -81,6 +83,7 @@ jobs:
       - name: End-to-end ament_python package test
         if: always() && matrix.distro != 'foxy'
         run: |
+          set -e
           source /opt/ros/${{ matrix.distro }}/setup.bash
           ws=$(mktemp -d)
           mkdir -p "$ws/src"
@@ -129,3 +132,20 @@ jobs:
           ros2 launch example_package modular.launch.py --show-args
           colcon test --packages-select example_package --pytest-args -k "not copyright"
           colcon test-result --verbose
+          export ROS_DOMAIN_ID=42
+          ros2 launch example_package modular.launch.py &
+          LAUNCH_PID=$!
+          trap 'kill -INT $LAUNCH_PID 2>/dev/null || true; wait $LAUNCH_PID 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if ros2 lifecycle get /robot_0/managed_controller_node 2>/dev/null | grep -q 'active'; then
+              break
+            fi
+            sleep 0.5
+          done
+          ros2 node list | grep -qx '/robot_0/production_reference_node'
+          ros2 node list | grep -qx '/robot_0/managed_controller_node'
+          ros2 lifecycle get /robot_0/managed_controller_node | grep -q 'active'
+          ros2 param get /robot_0/managed_controller_node publish_rate_hz | grep -q '40.0'
+          ros2 lifecycle set /robot_0/managed_controller_node deactivate
+          sleep 1
+          ros2 lifecycle get /robot_0/managed_controller_node | grep -q 'inactive'
