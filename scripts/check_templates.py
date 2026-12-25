@@ -1,7 +1,4 @@
-"""Smoke-check every template: compile, instantiate nodes, walk the lifecycle, build the launch.
-
-Usage: source /opt/ros/humble/setup.bash && python3 scripts/check_templates.py
-"""
+"""Smoke-check every template (usage: python3 scripts/check_templates.py)."""
 import importlib.util
 import inspect
 import os
