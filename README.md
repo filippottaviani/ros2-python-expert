@@ -10,6 +10,16 @@
 
 ## Quick Install
 
+Follows the open **Agent Skills** layout (`SKILL.md` + `references/` + `templates/`), with no agent-specific tool restrictions in frontmatter.
+
+**Universal (`~/.agents/skills` — Codex, Antigravity, Gemini CLI, and other compatible agents):**
+
+```bash
+git clone https://github.com/filippottaviani/ros2-python-expert.git ~/.agents/skills/ros2-python-expert
+# or per-workspace:
+git clone https://github.com/filippottaviani/ros2-python-expert.git <workspace>/.agents/skills/ros2-python-expert
+```
+
 **Claude Code** (global or per-workspace):
 
 ```bash
@@ -18,9 +28,9 @@ git clone https://github.com/filippottaviani/ros2-python-expert.git ~/.claude/sk
 git clone https://github.com/filippottaviani/ros2-python-expert.git <workspace>/.claude/skills/ros2-python-expert
 ```
 
-The skill activates automatically from its `description` in `SKILL.md`; no `CLAUDE.md` entry is needed.
+The skill activates automatically from its `description` in `SKILL.md`.
 
-**Cursor / Codex / other agents:** copy or symlink `SKILL.md`, `references/`, and `templates/` into your agent's rules/skills folder and reference `SKILL.md` for `rclpy` tasks.
+**Cursor / GitHub Copilot / Windsurf / other agents:** copy or symlink the repo into your agent's skills/rules directory (for example `.cursor/rules/` or `.github/skills/`) and point it to `SKILL.md` or `AGENTS.md` for `rclpy` tasks.
 
 ## Before vs After
 

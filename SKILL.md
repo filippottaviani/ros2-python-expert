@@ -1,18 +1,6 @@
 ---
 name: ros2-python-expert
 description: Engineering guidelines and templates for production ROS 2 Python (rclpy) nodes on Humble and Jazzy, with notes for legacy Foxy. Trigger when writing, refactoring or debugging rclpy topics, services, actions, TF2, QoS, executors, callback groups, parameters, lifecycle nodes, message_filters, diagnostic_updater, rosbag2_py, RViz markers, launch files, launch_testing, or ament_python packaging (setup.py, package.xml). Python only; for C++, Nav2, MoveIt or ros2_control use ros2-engineering-skills (if installed).
-allowed-tools:
-  - Read
-  - Edit
-  - Write
-  - Bash(colcon build*)
-  - Bash(colcon test*)
-  - Bash(ros2 *)
-  - Bash(launch_test*)
-  - Bash(python3 scripts/check_templates.py)
-  - Bash(pytest*)
-  - Bash(ruff*)
-  - Bash(flake8*)
 ---
 
 # ROS 2 Python (`rclpy`): verified gotchas
